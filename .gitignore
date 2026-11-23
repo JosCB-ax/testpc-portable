@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+build/
+dist/
+Informes/
+testpc_ajustes.json
+tools/smartctl*

@@ -1,0 +1,7 @@
+smartctl.exe pertenece a smartmontools (https://www.smartmontools.org), distribuido bajo licencia GPL v2.
+TestPC Portable solo lo ejecuta para leer el estado SMART de los discos; no lo modifica.
+Código fuente: https://github.com/smartmontools/smartmontools
+
+smartctl.exe is part of smartmontools (https://www.smartmontools.org), distributed under the GPL v2 license.
+TestPC Portable only runs it to read the disks' SMART status; it is not modified.
+Source code: https://github.com/smartmontools/smartmontools

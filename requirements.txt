@@ -1,0 +1,5 @@
+PySide6-Essentials==6.8.1
+PySide6-Addons==6.8.1
+psutil==6.1.1
+numpy==2.2.1
+reportlab==4.2.5
