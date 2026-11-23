@@ -72,7 +72,7 @@ def _safe_name(text: str) -> str:
     return re.sub(r"[^\w\-]+", "_", text).strip("_")[:50] or "PC"
 
 
-def save_pdf(data: dict, results: list, path: str | None = None) -> str:
+def save_pdf(data: dict, results: list, path: str | None = None, history: bool = True) -> str:
     _register_fonts()
     now = dt.datetime.now()
     model = sysinfo.summary_line(data)
@@ -165,7 +165,8 @@ def save_pdf(data: dict, results: list, path: str | None = None) -> str:
     with open(path[:-4] + ".json", "w", encoding="utf-8") as fh:
         json.dump({"date": now.isoformat(), "model": model, "score": score,
                    "results": [r.to_dict() for r in results]}, fh, ensure_ascii=False, indent=1)
-    append_history(model, score, results)
+    if history:
+        append_history(model, score, results)
     return path
 
 

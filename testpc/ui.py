@@ -355,6 +355,7 @@ class MainWindow(QMainWindow):
             return
         self.mode = mode
         self.running = True
+        self._history_saved = False
         for b in (self.quick_btn, self.full_btn, self.sel_btn):
             b.setEnabled(False)
         self.cancel_btn.setEnabled(True)
@@ -485,7 +486,10 @@ class MainWindow(QMainWindow):
         results = self.ordered_results()
         if not results:
             return None
-        path = report.save_pdf(self.data, results)
+        # El historial se guarda una sola vez por cada tanda de pruebas
+        first = not getattr(self, "_history_saved", False)
+        path = report.save_pdf(self.data, results, history=first)
+        self._history_saved = True
         self._fill_history()
         if not silent:
             QMessageBox.information(self, APP_NAME, t("report_saved", path=path))

@@ -658,9 +658,18 @@ def test_gpu(ctx: Ctx) -> TestResult:
         if "basic display" in name.lower() or "básico" in name.lower():
             r.problem(tl("La gráfica no tiene su controlador instalado (adaptador básico de Microsoft).",
                          "The graphics card has no driver (Microsoft Basic Display Adapter)."), WARN)
-        if g.get("ConfigManagerErrorCode"):
-            r.problem(tl(f"{name}: error de controlador (código {g['ConfigManagerErrorCode']}).",
-                         f"{name}: driver error (code {g['ConfigManagerErrorCode']})."), FAIL)
+        code = g.get("ConfigManagerErrorCode")
+        if code == 22:
+            # Desactivada a propósito (p. ej. la gráfica integrada cuando hay una dedicada): no es un fallo
+            others_ok = any(not o.get("ConfigManagerErrorCode") for o in gpus if o is not g)
+            msg = tl(f"{name}: desactivada en el Administrador de dispositivos.", f"{name}: disabled in Device Manager.")
+            if others_ok:
+                r.add(msg + tl(" Es normal si usas otra tarjeta gráfica.", " This is normal if another graphics card is in use."))
+            else:
+                r.problem(msg + tl(" Actívala para tener imagen con aceleración.", " Enable it for accelerated graphics."), WARN)
+        elif code:
+            r.problem(tl(f"{name}: error de controlador (código {code}).",
+                         f"{name}: driver error (code {code})."), FAIL)
     return r.finish()
 
 
@@ -679,6 +688,9 @@ def test_drivers(ctx: Ctx) -> TestResult:
                   10: tl("no puede iniciarse", "cannot start"), 43: tl("Windows lo ha detenido por un fallo", "stopped by Windows (fault)"),
                   45: tl("desconectado", "not connected")}.get(code, tl(f"código {code}", f"code {code}"))
         if code == 45:
+            continue
+        if code == 22:  # desactivado por el usuario: se informa, pero no baja la nota
+            r.add(f"{d.get('Name') or d.get('Id')}: {reason}")
             continue
         r.problem(f"{d.get('Name') or d.get('Id')}: {reason}", FAIL if code == 43 else WARN)
     return r.finish()
