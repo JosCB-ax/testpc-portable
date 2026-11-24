@@ -52,7 +52,7 @@ jobs:
           Expand-Archive tmp\lhm.zip tmp\lhm -Force
           Expand-Archive tmp\hid.zip tmp\hid -Force
           Copy-Item tmp\lhm\lib\net472\LibreHardwareMonitorLib.dll $lhm
-          Copy-Item (Get-ChildItem tmp\hid\lib -Recurse -Filter HidSharp.dll | Where-Object { $_.FullName -match 'net4' } | Select-Object -First 1).FullName $lhm
+          Copy-Item tmp\hid\lib\net35\HidSharp.dll $lhm
           Copy-Item tools\LEEME-lhm.txt $lhm
           Get-ChildItem $lhm
 
