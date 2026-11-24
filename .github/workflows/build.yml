@@ -49,9 +49,13 @@ jobs:
           name: TestPC-Portable-Windows
           path: dist/TestPC-Portable-Windows.zip
 
-      - name: Publicar versión
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publicar versión (etiqueta vX.Y.Z) o "ultima-version" (cada cambio en main)
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'ultima-version' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Última versión (pruebas)' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          target_commitish: ${{ github.sha }}
           files: dist/TestPC-Portable-Windows.zip
           generate_release_notes: true
