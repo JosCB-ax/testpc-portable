@@ -9,6 +9,7 @@ WEIGHTS = {
     "disk_health": 3.0, "disk_speed": 1.5, "disk_surface": 2.0, "cpu": 2.0, "ram": 2.5,
     "battery": 2.0, "network": 1.0, "readers": 0.5, "security": 2.0, "gpu": 1.0, "drivers": 1.0,
     "screen": 2.5, "audio": 1.5, "mic": 1.0, "webcam": 1.0, "keyboard": 2.0, "mouse": 1.5, "usb": 1.5,
+    "sensors": 2.0, "gpu3d": 2.0, "touch": 1.5, "video_out": 1.0, "headphones": 1.0, "brightness": 1.0, "power": 2.0,
 }
 
 

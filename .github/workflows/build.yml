@@ -32,6 +32,7 @@ jobs:
           --exclude-module tkinter
           --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets
           --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml
+          --collect-all pythonnet --collect-all clr_loader --collect-all bleak --collect-submodules winrt
 
       - name: Añadir smartctl (smartmontools, GPL) para el análisis SMART detallado
         shell: pwsh
@@ -40,6 +41,24 @@ jobs:
           New-Item -ItemType Directory -Force dist\TestPC-Portable\tools | Out-Null
           Copy-Item "C:\Program Files\smartmontools\bin\smartctl.exe" dist\TestPC-Portable\tools\
           Copy-Item tools\LEEME-smartctl.txt dist\TestPC-Portable\tools\
+
+      - name: Añadir LibreHardwareMonitor (MPL 2.0) para temperaturas, ventiladores y voltajes
+        shell: pwsh
+        run: |
+          $lhm = "dist\TestPC-Portable\tools\lhm"
+          New-Item -ItemType Directory -Force $lhm, tmp | Out-Null
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/librehardwaremonitorlib/0.9.4/librehardwaremonitorlib.0.9.4.nupkg -OutFile tmp\lhm.zip
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/hidsharp/2.1.0/hidsharp.2.1.0.nupkg -OutFile tmp\hid.zip
+          Expand-Archive tmp\lhm.zip tmp\lhm -Force
+          Expand-Archive tmp\hid.zip tmp\hid -Force
+          Copy-Item tmp\lhm\lib\net472\LibreHardwareMonitorLib.dll $lhm
+          Copy-Item (Get-ChildItem tmp\hid\lib -Recurse -Filter HidSharp.dll | Where-Object { $_.FullName -match 'net4' } | Select-Object -First 1).FullName $lhm
+          Copy-Item tools\LEEME-lhm.txt $lhm
+          Get-ChildItem $lhm
+
+      - name: Empaquetar
+        shell: pwsh
+        run: |
           Move-Item dist\TestPC-Portable.exe dist\TestPC-Portable\
           Copy-Item README.md, LICENSE.md dist\TestPC-Portable\
           Compress-Archive -Path dist\TestPC-Portable\* -DestinationPath dist\TestPC-Portable-Windows.zip

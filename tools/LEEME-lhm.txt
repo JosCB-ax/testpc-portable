@@ -1,0 +1,10 @@
+LibreHardwareMonitorLib.dll (https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) se distribuye bajo licencia MPL 2.0.
+HidSharp.dll (https://www.zer7.com/software/hidsharp) se distribuye bajo licencia Apache 2.0.
+TestPC Portable los usa sin modificar para leer temperaturas, ventiladores, voltajes y consumos.
+
+Algunos antivirus avisan del controlador WinRing0 que usa LibreHardwareMonitor para leer los sensores del procesador.
+Si el antivirus lo bloquea, el programa sigue funcionando, pero con menos datos de temperatura.
+
+LibreHardwareMonitorLib.dll is distributed under the MPL 2.0 license; HidSharp.dll under Apache 2.0.
+TestPC Portable uses them unmodified to read temperatures, fans, voltages and power.
+Some antivirus programs flag the WinRing0 driver used by LibreHardwareMonitor; if blocked, the program still works with less temperature data.

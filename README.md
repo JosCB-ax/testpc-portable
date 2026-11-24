@@ -17,7 +17,14 @@ Hecho por JosCB · Español e inglés · Modo oscuro · No envía ningún dato.
 | Wifi, Ethernet, Bluetooth e Internet | Puertos USB y tarjetas SD con pendrive: velocidad real |
 | Lectores: SD, DVD, DNIe y huella | |
 | Licencia de Windows, contraseña de BIOS, equipo de empresa (MDM), BitLocker, TPM y Secure Boot | |
-| Controladores con error o que faltan | |
+| Controladores con error o que faltan | Pantalla táctil y lápiz (zonas, multitáctil y presión) |
+| Temperaturas, ventiladores y voltajes reales (LibreHardwareMonitor) con gráfica | Salidas de vídeo: HDMI, DisplayPort, USB-C |
+| Señal wifi, redes visibles y búsqueda de dispositivos Bluetooth | Toma de auriculares (izquierdo y derecho) |
+| | Brillo de la pantalla y teclas de brillo, volumen y multimedia |
+| | Gráfica: prueba 3D con puntuación, temperatura y detección de fallos de imagen |
+| | Cargador y consumo real de la batería, con autonomía estimada |
+
+El informe PDF lleva un **código QR de verificación**: al escanearlo con el móvil muestra el equipo, el número de serie, la fecha, la nota y un código que deben coincidir con lo impreso.
 
 Hay dos modos: un **test rápido (~5 min)**, pensado para cuando estás delante del vendedor, y un **test completo (30-60 min)**, con estrés largo y más memoria comprobada. Las pruebas automáticas siguen en segundo plano mientras haces las guiadas.
 

@@ -11,7 +11,7 @@ import urllib.request
 
 import psutil
 
-from .. import sysinfo
+from .. import sensors, sysinfo
 from ..i18n import tl
 from ..platform_utils import IS_WINDOWS, app_dir, fmt_bytes, is_admin, ps_json, run
 from . import cpuwork, diskio
@@ -276,21 +276,7 @@ def test_disk_surface(ctx: Ctx) -> TestResult:
 # ---------------------------------------------------------------------------
 
 def _cpu_temp():
-    try:
-        temps = psutil.sensors_temperatures()
-        vals = [x.current for k, lst in temps.items() for x in lst
-                if k in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz") and x.current]
-        if vals:
-            return max(vals)
-    except Exception:
-        pass
-    if IS_WINDOWS:
-        rows = ps_json("Get-CimInstance -Namespace root\\wmi MSAcpi_ThermalZoneTemperature | Select CurrentTemperature", 15)
-        vals = [x["CurrentTemperature"] / 10 - 273.15 for x in rows if x.get("CurrentTemperature")]
-        vals = [v for v in vals if 15 < v < 120]
-        if vals:
-            return max(vals)
-    return None
+    return sensors.cpu_temp()
 
 
 def _cpu_perf_pct():
@@ -332,11 +318,16 @@ def test_cpu(ctx: Ctx) -> TestResult:
 
     # Estrés: todos los núcleos al 100 % mientras se vigilan temperatura y frecuencia
     ctx.progress(0.2, tl("Prueba de estrés...", "Stress test..."))
-    temps, perfs = [], []
+    temps, perfs, series = [], [], []
+    sens = sensors.get()
+    every = 2 if sens.available else 10
     t0_temp = _cpu_temp()
+    fans_idle = sensors.fans() if sens.available else []
+    fan_peak = {}
     with mp_ctx.Pool(threads) as pool:
         async_res = pool.map_async(cpuwork.work, [stress_s] * threads)
         start = time.time()
+        last = -every
         while not async_res.ready():
             if ctx.cancelled():
                 pool.terminate()
@@ -344,17 +335,23 @@ def test_cpu(ctx: Ctx) -> TestResult:
                 break
             el = time.time() - start
             ctx.progress(0.2 + 0.8 * min(el / stress_s, 1), tl(f"Estrés: {el:.0f}/{stress_s} s", f"Stress: {el:.0f}/{stress_s} s"))
-            if int(el) % 10 == 0 or not temps:
-                tc = _cpu_temp()
+            if el - last >= every:
+                last = el
+                snap = sens.snapshot() if sens.available else []
+                tc = sensors.cpu_temp(snap)
                 if tc:
                     temps.append(tc)
-                if el > 5:
+                for name, rpm in sensors.fans(snap):
+                    fan_peak[name] = max(fan_peak.get(name, 0), rpm)
+                series.append([round(el), round(tc, 1) if tc else None, sensors.max_fan(snap)])
+                if el > 5 and int(el) % 10 < every:
                     pp = _cpu_perf_pct()
                     if pp:
                         perfs.append(pp)
             async_res.wait(1)
         else:
             errors += sum(e for _, e in async_res.get())
+    r.metrics["series"] = series
     if errors:
         r.problem(tl(f"Errores de cálculo durante la prueba ({errors}): procesador o RAM inestables.",
                      f"Calculation errors during the test ({errors}): unstable CPU or RAM."), FAIL)
@@ -366,8 +363,18 @@ def test_cpu(ctx: Ctx) -> TestResult:
         if tmax >= 97:
             r.problem(tl("Temperatura muy alta con carga: revisa ventilador y pasta térmica.",
                          "Very high temperature under load: check fan and thermal paste."), WARN)
+        elif tmax >= 90:
+            r.add(tl("Temperatura alta pero habitual en portátiles finos o procesadores potentes.",
+                     "High temperature, but common in thin laptops or powerful CPUs."))
     else:
         r.add(tl("Este equipo no informa de la temperatura del procesador.", "This computer doesn't report CPU temperature."))
+    if fan_peak:
+        idle = dict(fans_idle)
+        r.add(tl("Ventiladores (reposo → máximo con carga): ", "Fans (idle → max under load): ")
+              + "; ".join(f"{n}: {idle.get(n, 0):.0f} → {v:.0f} rpm" for n, v in fan_peak.items()))
+        if temps and max(temps) >= 80 and max(fan_peak.values()) < 200:
+            r.problem(tl("El procesador se calienta y ningún ventilador gira: revisa el ventilador.",
+                         "The CPU gets hot and no fan spins: check the fan."), FAIL)
     if perfs:
         pmin = min(perfs)
         r.add(tl(f"Rendimiento sostenido con carga: {pmin:.0f} % del nominal (mínimo)",
@@ -513,6 +520,11 @@ def test_network(ctx: Ctx) -> TestResult:
             r.add(f'{name}: {"UP" if st.isup else "DOWN"} {st.speed or ""} Mb/s')
     if sysinfo.is_laptop(ctx.data) and not wifi:
         r.problem(tl("Portátil sin tarjeta wifi detectada.", "Laptop without a Wi-Fi card detected."), FAIL)
+    if wifi and IS_WINDOWS:
+        _wifi_signal(r)
+    if w and sysinfo.pnp_by_class(ctx.data, "Bluetooth"):
+        ctx.progress(0.1, tl("Buscando dispositivos Bluetooth...", "Scanning for Bluetooth devices..."))
+        _bluetooth_scan(r, 10 if ctx.full else 6)
     # Conexión a Internet
     try:
         t0 = time.perf_counter()
@@ -696,11 +708,140 @@ def test_drivers(ctx: Ctx) -> TestResult:
     return r.finish()
 
 
+def _netsh(*args) -> str:
+    return run(["netsh", "wlan", *args], timeout=30)
+
+
+def _wifi_signal(r: TestResult):
+    """Intensidad de la señal y redes visibles (netsh, salida en español o inglés)."""
+    out = _netsh("show", "interfaces")
+    vals = {}
+    for line in out.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            vals[k.strip().lower()] = v.strip()
+
+    def get(*keys):
+        for k in keys:
+            for kk, v in vals.items():
+                if kk.startswith(k):
+                    return v
+        return ""
+
+    signal = get("signal", "señal")
+    if signal:
+        ssid = get("ssid")
+        radio = get("radio type", "tipo de radio")
+        rate = get("receive rate", "velocidad de recepción")
+        r.add(tl(f"Wi-Fi conectado a «{ssid}»: señal {signal} · {radio} · {rate} Mb/s",
+                 f"Wi-Fi connected to \"{ssid}\": signal {signal} · {radio} · {rate} Mb/s"))
+        try:
+            r.metrics["wifi_signal"] = int(signal.strip("%"))
+        except ValueError:
+            pass
+    nets = _netsh("show", "networks")
+    if re.search(r"location|ubicaci", nets, re.I) and not re.search(r"^SSID \d+", nets, re.M):
+        r.add(tl("Windows no deja listar redes wifi sin permiso de ubicación; se omite el recuento.",
+                 "Windows won't list Wi-Fi networks without location permission; count skipped."))
+        return
+    count = len(re.findall(r"^SSID \d+ :", nets, re.M))
+    r.add(tl(f"Redes wifi visibles: {count}", f"Visible Wi-Fi networks: {count}"))
+    r.metrics["wifi_networks"] = count
+    if count == 0 and not signal:
+        r.problem(tl("La tarjeta wifi no ve ninguna red: antena desconectada, wifi apagado o modo avión.",
+                     "The Wi-Fi card sees no networks: antenna disconnected, Wi-Fi off or airplane mode."), WARN)
+
+
+def _bluetooth_scan(r: TestResult, seconds: int):
+    try:
+        import asyncio
+
+        from bleak import BleakScanner
+
+        devices = asyncio.run(BleakScanner.discover(timeout=seconds))
+    except Exception as e:  # noqa: BLE001
+        msg = str(e) or type(e).__name__
+        r.add(tl(f"Búsqueda Bluetooth no disponible ({msg}). ¿Está el Bluetooth apagado?",
+                 f"Bluetooth scan not available ({msg}). Is Bluetooth turned off?"))
+        return
+    names = sorted({d.name for d in devices if getattr(d, "name", None)})
+    r.metrics["bt_devices"] = len(devices)
+    r.add(tl(f"Bluetooth: {len(devices)} dispositivos encontrados cerca", f"Bluetooth: {len(devices)} devices found nearby")
+          + (f" ({', '.join(names[:6])}{'…' if len(names) > 6 else ''})" if names else ""))
+    if not devices:
+        r.problem(tl("El Bluetooth no encuentra ningún dispositivo. Activa el Bluetooth del móvil y repite la prueba.",
+                     "Bluetooth finds no devices. Turn on your phone's Bluetooth and repeat the test."), WARN)
+
+
+# ---------------------------------------------------------------------------
+# Temperaturas, ventiladores y voltajes
+# ---------------------------------------------------------------------------
+
+_RAILS = {"+12v": 12.0, "+5v": 5.0, "+3.3v": 3.3, "12v": 12.0, "5v": 5.0, "3.3v": 3.3, "3vcc": 3.3, "+3.3 v": 3.3}
+
+
+def test_sensors(ctx: Ctx) -> TestResult:
+    r = TestResult("sensors", status=OK)
+    sens = sensors.get()
+    if not sens.available:
+        r.status = INFO
+        r.add(tl(f"Sensores avanzados no disponibles: {sens.error}", f"Advanced sensors not available: {sens.error}"))
+        tc = sensors.cpu_temp([])
+        if tc:
+            r.add(tl(f"Temperatura del procesador: {tc:.0f} °C", f"Processor temperature: {tc:.0f} °C"))
+        return r.finish()
+    snap = sens.snapshot()
+    temps = [s for s in snap if s["type"] == "Temperature" and 0 < s["value"] < 130]
+    by_hw = {}
+    for s in temps:
+        by_hw.setdefault((s["hw_type"], s["hw"]), []).append(s)
+    for (hwt, hw), lst in by_hw.items():
+        top = max(lst, key=lambda x: x["value"])
+        r.add(tl(f"{hw}: {top['value']:.0f} °C ({top['name']}, en reposo)", f"{hw}: {top['value']:.0f} °C ({top['name']}, idle)"))
+    ct, gt = sensors.cpu_temp(snap), sensors.gpu_temp(snap)
+    if ct:
+        r.metrics["cpu_idle"] = round(ct)
+        if ct >= 75:
+            r.problem(tl(f"Procesador caliente en reposo ({ct:.0f} °C): polvo, ventilador o pasta térmica.",
+                         f"Processor hot at idle ({ct:.0f} °C): dust, fan or thermal paste."), WARN)
+    if gt:
+        r.metrics["gpu_idle"] = round(gt)
+        if gt >= 80:
+            r.problem(tl(f"Tarjeta gráfica caliente en reposo ({gt:.0f} °C).", f"Graphics card hot at idle ({gt:.0f} °C)."), WARN)
+    for s in temps:
+        if s["hw_type"] == "Storage" and s["value"] >= 65:
+            r.problem(tl(f"{s['hw']}: disco caliente ({s['value']:.0f} °C).", f"{s['hw']}: disk hot ({s['value']:.0f} °C)."), WARN)
+    fl = sensors.fans(snap)
+    if fl:
+        r.add(tl("Ventiladores: ", "Fans: ") + "; ".join(f"{n}: {v:.0f} rpm" for n, v in fl))
+    else:
+        r.add(tl("No se leen las revoluciones de los ventiladores (muchos portátiles no las informan).",
+                 "Fan speeds can't be read (many laptops don't report them)."))
+    for s in snap:
+        if s["type"] != "Voltage":
+            continue
+        nominal = _RAILS.get(s["name"].lower().replace(" ", ""))
+        if not nominal:
+            continue
+        dev = (s["value"] - nominal) / nominal * 100
+        r.add(f"{s['name']}: {s['value']:.2f} V ({dev:+.1f} %)")
+        if abs(dev) > 7:
+            r.problem(tl(f"Voltaje {s['name']} fuera de margen ({s['value']:.2f} V): posible fuente de alimentación defectuosa"
+                         " (o el sensor de la placa no está bien calibrado).",
+                         f"{s['name']} voltage out of range ({s['value']:.2f} V): possibly faulty power supply"
+                         " (or a poorly calibrated board sensor)."), WARN)
+    power = [s for s in snap if s["type"] == "Power" and "package" in s["name"].lower()]
+    if power:
+        r.add(tl(f"Consumo del procesador en reposo: {power[0]['value']:.0f} W", f"Processor idle power: {power[0]['value']:.0f} W"))
+    return r.finish()
+
+
 AUTO_TESTS = {
     "security": test_security,
     "drivers": test_drivers,
     "disk_health": test_disk_health,
     "battery": test_battery,
+    "sensors": test_sensors,
     "gpu": test_gpu,
     "readers": test_readers,
     "network": test_network,

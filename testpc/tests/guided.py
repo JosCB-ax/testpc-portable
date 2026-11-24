@@ -501,6 +501,11 @@ _KB_ROWS = [
 _KB_NUMPAD = [("Bloq Num", 0x145), ("/", 0x135), ("*", 0x37), ("-", 0x4A), ("7", 0x47), ("8", 0x48), ("9", 0x49),
               ("+", 0x4E), ("4", 0x4B), ("5", 0x4C), ("6", 0x4D), ("1", 0x4F), ("2", 0x50), ("3", 0x51),
               ("0", 0x52), (".", 0x53), ("Intro", 0x11C)]
+# Teclas especiales (multimedia, volumen...): se detectan por la tecla de Qt, no por el código
+_KB_SPECIAL = [("Vol −", Qt.Key_VolumeDown), ("Vol +", Qt.Key_VolumeUp), ("Silencio", Qt.Key_VolumeMute),
+               ("▶❚❚", Qt.Key_MediaPlay), ("⏮", Qt.Key_MediaPrevious), ("⏭", Qt.Key_MediaNext), ("⏹", Qt.Key_MediaStop),
+               ("Calc", Qt.Key_Calculator), ("Correo", Qt.Key_LaunchMail), ("Web", Qt.Key_HomePage),
+               ("Mic off", Qt.Key_MicMute), ("Bloq Despl", Qt.Key_ScrollLock), ("Impr Pant", Qt.Key_Print), ("Pausa", Qt.Key_Pause)]
 # En Linux (X11/Wayland) el código es el de Windows + 8, salvo las teclas extendidas
 _LINUX_EXT = {0x15B: 133, 0x138: 108, 0x15D: 135, 0x11D: 105, 0x14B: 113, 0x148: 111, 0x150: 116, 0x14D: 114,
               0x152: 118, 0x153: 119, 0x147: 110, 0x14F: 115, 0x149: 112, 0x151: 117, 0x135: 106, 0x11C: 104, 0x145: 77}
@@ -546,6 +551,20 @@ class KeyboardDialog(QDialog):
         for label, sc in _KB_NUMPAD:
             h.addWidget(self._key(label, sc, 1))
         lay.addLayout(h)
+        lay.addWidget(QLabel(tl("Teclas especiales y multimedia (si las tiene; las de Fn+brillo se prueban en «Brillo»):",
+                                "Special and media keys (if present; Fn+brightness keys are tested in \"Brightness\"):")))
+        h = QHBoxLayout()
+        h.setSpacing(4)
+        self.special = {}
+        for label, key in _KB_SPECIAL:
+            lab = QLabel(label)
+            lab.setAlignment(Qt.AlignCenter)
+            lab.setMinimumSize(52, 34)
+            lab.setStyleSheet("QLabel{border:1px dashed #888;border-radius:5px;padding:2px;}")
+            self.special[int(key.value if hasattr(key, "value") else key)] = lab
+            h.addWidget(lab)
+        lay.addLayout(h)
+        self.special_hit = set()
         self.count = QLabel()
         self.count.setStyleSheet("font-size: 14px; font-weight: 600;")
         lay.addWidget(self.count)
@@ -580,6 +599,11 @@ class KeyboardDialog(QDialog):
                 sc = _native_to_win(ev.nativeScanCode())
                 self.last.setText(tl(f"Última tecla: {ev.text() or ev.key()} (código {sc:#x})",
                                      f"Last key: {ev.text() or ev.key()} (code {sc:#x})"))
+                lab = self.special.get(int(ev.key()))
+                if lab is not None:
+                    self.special_hit.add(lab.text())
+                    lab.setStyleSheet("QLabel{border:1px solid #2e7d32;border-radius:5px;padding:2px;"
+                                      "background:#43a047;color:white;font-weight:600;}")
                 for lab in self.keys.get(sc, []):
                     lab.setStyleSheet("QLabel{border:1px solid #2e7d32;border-radius:5px;padding:2px;"
                                       "background:#43a047;color:white;font-weight:600;}")
@@ -609,6 +633,8 @@ def test_keyboard(parent) -> TestResult:
     if ans is False:
         r.problem(tl("Hay teclas que no responden.", "Some keys don't respond."), FAIL)
     missing = [lab.text() for sc, labs in dlg.keys.items() if sc in dlg.required and sc not in dlg.pressed for lab in labs[:1]]
+    if dlg.special_hit:
+        r.add(tl("Teclas especiales que funcionan: ", "Working special keys: ") + ", ".join(sorted(dlg.special_hit)))
     if missing and n < total:
         r.add(tl("No pulsadas o no detectadas: ", "Not pressed or not detected: ") + " ".join(missing))
     r.score = 100 if ans is not False else 20

@@ -14,6 +14,9 @@ def main():
     from testpc.i18n import detect_language, set_language
     from testpc.ui import MainWindow, load_settings
 
+    from testpc.tests.gpu3d import configure_default_format
+
+    configure_default_format()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     set_language(load_settings().get("lang") or detect_language())

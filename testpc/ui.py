@@ -17,11 +17,16 @@ from .i18n import get_language, set_language, t, tl
 from .platform_utils import app_dir, is_admin, reports_dir
 from .tests.auto import AUTO_TESTS, Ctx
 from .tests.base import FAIL, INFO, OK, SKIP, WARN, TestResult, global_score
-from .tests.guided import GUIDED_TESTS
+from .tests.gpu3d import test_gpu3d
+from .tests.guided import GUIDED_TESTS as _G1
+from .tests.guided2 import GUIDED2_TESTS
+
+GUIDED_TESTS = {"gpu3d": test_gpu3d, **_G1, **GUIDED2_TESTS}
 
 # Orden en el que aparecen las pruebas en la lista
-TEST_ORDER = ["security", "drivers", "disk_health", "battery", "gpu", "readers", "network", "disk_speed", "ram",
-              "cpu", "screen", "audio", "mic", "webcam", "keyboard", "mouse", "usb", "disk_surface"]
+TEST_ORDER = ["security", "drivers", "disk_health", "battery", "sensors", "gpu", "readers", "network", "disk_speed", "ram",
+              "cpu", "gpu3d", "screen", "touch", "brightness", "video_out", "audio", "headphones", "mic", "webcam",
+              "keyboard", "mouse", "usb", "power", "disk_surface"]
 DEFAULT_OFF = {"disk_surface"}  # muy larga: solo si se marca a mano
 
 SETTINGS_FILE = os.path.join(app_dir(), "testpc_ajustes.json")
@@ -290,7 +295,8 @@ class MainWindow(QMainWindow):
         self.hist_lbl.setText(tl("Equipos probados anteriormente (para comparar)", "Previously tested computers (to compare)"))
         self.hist_table.setHorizontalHeaderLabels([tl("Fecha", "Date"), tl("Equipo", "Computer"), t("score"),
                                                    tl("CPU 1 núcleo", "CPU single"), tl("CPU multi", "CPU multi"),
-                                                   tl("Disco MB/s", "Disk MB/s"), tl("Batería %", "Battery %")])
+                                                   tl("Gráfica 3D", "3D graphics"), tl("Disco MB/s", "Disk MB/s"),
+                                                   tl("Batería %", "Battery %"), tl("CPU °C máx.", "CPU max °C")])
         self.about.setHtml(t("about_text", app=APP_NAME, ver=APP_VERSION, year=dt.date.today().year, ai=t("ai_notice")))
         if self.data is None:
             self.machine.setText(t("loading_inventory"))

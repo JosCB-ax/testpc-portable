@@ -1,11 +1,15 @@
 """Informe PDF y historial de equipos probados."""
 
 import csv
+import hashlib
 import datetime as dt
 import json
 import os
 import re
 
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.charts.lineplots import LinePlot
+from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -101,7 +105,19 @@ def save_pdf(data: dict, results: list, path: str | None = None, history: bool =
     box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor(score_color(score))),
                              ("ROUNDEDCORNERS", [6, 6, 6, 6]), ("TOPPADDING", (0, 0), (-1, -1), 6),
                              ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-    story += [box, Spacer(1, 5 * mm)]
+    code, qr_text = verification(data, results, score, now)
+    qr = QrCodeWidget(qr_text)
+    b = qr.getBounds()
+    size = 34 * mm
+    dqr = Drawing(size, size, transform=[size / (b[2] - b[0]), 0, 0, size / (b[3] - b[1]), 0, 0])
+    dqr.add(qr)
+    qr_cell = [dqr, Paragraph(_esc(tl("Código de verificación", "Verification code")) + f"<br/><b>{code}</b>", small)]
+    top = Table([[box, qr_cell]], colWidths=[100 * mm, 70 * mm])
+    top.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 0), (1, 0), "CENTER")]))
+    story += [top, Paragraph(_esc(tl("Escanea el QR con el móvil: sus datos (equipo, nº de serie, fecha, nota y código) deben coincidir "
+                                     "con este informe. Si no coinciden, el informe se ha modificado.",
+                                     "Scan the QR with a phone: its data (computer, serial, date, score and code) must match this "
+                                     "report. If they don't, the report has been modified.")), small), Spacer(1, 5 * mm)]
 
     # Tabla resumen por componente
     rows = [[Paragraph(_esc(t("component")), base), Paragraph(_esc(t("status")), base), Paragraph(_esc(t("score")), base)]]
@@ -130,6 +146,9 @@ def save_pdf(data: dict, results: list, path: str | None = None, history: bool =
     for r in results:
         block = [Paragraph(f'<b>{_esc(t("t_" + r.test_id))}</b> · <font color="{STATUS_COLORS[r.status]}">{_esc(status_label(r.status))}</font>', base)]
         block += [Paragraph("&nbsp;&nbsp;" + _esc(d), small) for d in r.details]
+        chart = _chart(r)
+        if chart:
+            block.append(chart)
         block.append(Spacer(1, 2 * mm))
         story.append(KeepTogether(block))
 
@@ -170,7 +189,47 @@ def save_pdf(data: dict, results: list, path: str | None = None, history: bool =
     return path
 
 
-HISTORY_FIELDS = ["fecha", "equipo", "nota", "cpu_1_nucleo", "cpu_multi", "disco_lectura_MBs", "bateria_pct", "problemas"]
+HISTORY_FIELDS = ["fecha", "equipo", "nota", "cpu_1_nucleo", "cpu_multi", "grafica_3d_Mpxs", "disco_lectura_MBs",
+                  "bateria_pct", "cpu_temp_max", "problemas"]
+
+
+def verification(data, results, score, now):
+    """Código de verificación (SHA-256 de los datos principales) y texto del QR."""
+    w = data.get("win") or {}
+    serial = ((w.get("bios") or {}).get("SerialNumber") or (data.get("linux") or {}).get("product_serial") or "-").strip()
+    summary = {"app": APP_VERSION, "model": sysinfo.summary_line(data), "serial": serial, "date": now.strftime("%Y-%m-%d %H:%M"),
+               "score": score, "tests": {r.test_id: [r.status, r.score] for r in results}}
+    digest = hashlib.sha256(json.dumps(summary, sort_keys=True, ensure_ascii=False).encode()).hexdigest().upper()
+    code = "-".join(digest[i:i + 4] for i in range(0, 16, 4))
+    n_prob = sum(len(r.problems) for r in results)
+    text = (f"{APP_NAME} {APP_VERSION}\n{summary['model']}\nS/N: {serial}\n{summary['date']}\n"
+            f"{t('global_score')}: {score}/10\n{t('problems')}: {n_prob}\n{tl('Código', 'Code')}: {code}")
+    return code, text
+
+
+def _chart(r):
+    """Gráfica de temperatura durante el estrés (CPU) o la prueba 3D (gráfica)."""
+    series = r.metrics.get("series") or []
+    pts = [(p[0], p[1]) for p in series if p[1] is not None]
+    if len(pts) < 3:
+        return None
+    d = Drawing(170 * mm, 45 * mm)
+    lp = LinePlot()
+    lp.x, lp.y = 12 * mm, 8 * mm
+    lp.width, lp.height = 150 * mm, 32 * mm
+    lp.data = [pts]
+    lp.lines[0].strokeColor = colors.HexColor("#e53935")
+    lp.lines[0].strokeWidth = 1.5
+    lp.xValueAxis.valueMin = 0
+    lp.yValueAxis.valueMin = max(0, min(p[1] for p in pts) - 10)
+    lp.yValueAxis.valueMax = max(p[1] for p in pts) + 5
+    for ax in (lp.xValueAxis, lp.yValueAxis):
+        ax.labels.fontName = _FONT
+        ax.labels.fontSize = 7
+    d.add(lp)
+    d.add(String(12 * mm, 41 * mm, tl("Temperatura (°C) / segundos", "Temperature (°C) / seconds"), fontName=_FONT, fontSize=7,
+                 fillColor=colors.HexColor("#555555")))
+    return d
 
 
 def append_history(model, score, results):
@@ -180,8 +239,19 @@ def append_history(model, score, results):
     row = {"fecha": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "equipo": model, "nota": score,
            "cpu_1_nucleo": m.get("cpu", {}).get("single", ""), "cpu_multi": m.get("cpu", {}).get("multi", ""),
            "disco_lectura_MBs": disk_read, "bateria_pct": m.get("battery", {}).get("health", ""),
+           "grafica_3d_Mpxs": m.get("gpu3d", {}).get("mpix", ""), "cpu_temp_max": m.get("cpu", {}).get("temp_max", ""),
            "problemas": sum(len(r.problems) for r in results)}
     new = not os.path.isfile(path)
+    if not new:
+        # Si el historial es de una versión anterior (otras columnas), se guarda aparte y se empieza uno nuevo
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                header = fh.readline().strip().split(";")
+            if header != HISTORY_FIELDS:
+                os.replace(path, path.replace(".csv", f"_anterior_{dt.datetime.now():%Y%m%d%H%M%S}.csv"))
+                new = True
+        except OSError:
+            pass
     try:
         with open(path, "a", newline="", encoding="utf-8-sig") as fh:
             w = csv.DictWriter(fh, fieldnames=HISTORY_FIELDS, delimiter=";")
