@@ -113,7 +113,7 @@ def _collect_psutil() -> dict:
     for p in psutil.disk_partitions(all=False):
         try:
             u = psutil.disk_usage(p.mountpoint)
-            if u.total < 1024 ** 3 or p.fstype in ("squashfs", "tmpfs", "overlay"):
+            if u.total < 1024 ** 3 or p.fstype in ("squashfs", "tmpfs", "overlay", "iso9660") or p.mountpoint.startswith("/run/live"):
                 continue
             d["partitions"].append({"mount": p.mountpoint, "fs": p.fstype, "opts": p.opts,
                                     "total": u.total, "free": u.free})

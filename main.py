@@ -21,7 +21,12 @@ def main():
     app.setApplicationName(APP_NAME)
     set_language(load_settings().get("lang") or detect_language())
     win = MainWindow(app)
-    win.show()
+    from testpc import live
+
+    if live.IS_LIVE:
+        win.showMaximized()
+    else:
+        win.show()
     sys.exit(app.exec())
 
 

@@ -171,8 +171,49 @@ def _fixed_volumes(ctx: Ctx):
 _SPEED_LIMITS = {"NVME": (600, 150), "SSD": (200, 80), "HDD": (50, 20)}
 
 
+def _disk_read_speed_live(ctx: Ctx, r: TestResult):
+    """En TestPC Live no se escribe en los discos del equipo: solo se mide la lectura, directamente del disco."""
+    size = (2048 if ctx.full else 512) * 1024 * 1024
+    scores = []
+    disks = [d for d in sysinfo.disks(ctx.data) if d.get("dev") and d.get("Bus") != "USB"]
+    for i, d in enumerate(disks):
+        try:
+            f = diskio.RawIO(d["dev"])
+            chunks = min(size, int(d.get("Size") or size)) // diskio.CHUNK
+            t0 = time.perf_counter()
+            for c in range(chunks):
+                if ctx.cancelled():
+                    break
+                f.read_chunk()
+                ctx.progress((i + c / chunks) / len(disks), d["Name"])
+            speed = chunks * diskio.CHUNK / 1048576 / max(time.perf_counter() - t0, 1e-6)
+            f.close()
+        except OSError as e:
+            r.add(f"{d['Name']}: {e}")
+            continue
+        kind = "NVME" if d.get("Bus") == "NVMe" else ("HDD" if d.get("Media") == "HDD" else "SSD")
+        warn_lim, fail_lim = _SPEED_LIMITS[kind]
+        r.add(tl(f"{d['Name']} ({kind}): lectura {speed:.0f} MB/s (solo lectura, no se escribe nada)",
+                 f"{d['Name']} ({kind}): read {speed:.0f} MB/s (read-only, nothing is written)"))
+        r.metrics[f"read_{d['dev']}"] = round(speed)
+        if speed < fail_lim:
+            r.problem(tl(f"{d['Name']}: muy lento para ser {kind}.", f"{d['Name']}: very slow for a {kind}."), FAIL)
+            scores.append(25)
+        elif speed < warn_lim:
+            r.problem(tl(f"{d['Name']}: por debajo de lo normal.", f"{d['Name']}: below normal."), WARN)
+            scores.append(65)
+        else:
+            scores.append(100)
+    r.score = min(scores) if scores else None
+    if not scores:
+        r.status = SKIP
+    return r.finish()
+
+
 def test_disk_speed(ctx: Ctx) -> TestResult:
     r = TestResult("disk_speed", status=OK)
+    if os.environ.get("TESTPC_LIVE"):
+        return _disk_read_speed_live(ctx, r)
     size = 1024 if ctx.full else 256
     vols = _fixed_volumes(ctx)
     scores = []

@@ -65,3 +65,5 @@ libpulse0
 # Arranque con Secure Boot
 shim-signed
 grub-efi-amd64-signed
+pci.ids
+usb.ids

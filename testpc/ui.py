@@ -129,7 +129,7 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.guided_queue = []
         self.running = False
-        self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
+        self.setWindowTitle(f"{'TestPC Live' if live.IS_LIVE else APP_NAME} {APP_VERSION}")
         self.resize(1080, 760)
         apply_theme(app, self.dark)
         self._build()
@@ -146,7 +146,7 @@ class MainWindow(QMainWindow):
 
         header = QHBoxLayout()
         titles = QVBoxLayout()
-        self.title = QLabel(APP_NAME)
+        self.title = QLabel("TestPC Live" if live.IS_LIVE else APP_NAME)
         self.title.setStyleSheet("font-size: 22px; font-weight: 700;")
         self.subtitle = QLabel()
         self.machine = QLabel()
