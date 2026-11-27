@@ -654,7 +654,168 @@ def test_security(ctx: Ctx) -> TestResult:
     if locked:
         r.problem(tl(f"BitLocker activo en {', '.join(locked)}: asegúrate de tener la clave de recuperación.",
                      f"BitLocker on {', '.join(locked)}: make sure you have the recovery key."), WARN)
+    _lock_checks(r, w)
     return r.finish()
+
+
+def _lock_checks(r: TestResult, w: dict):
+    """Autopilot, Azure AD, Absolute/Computrace y contraseñas de BIOS de Lenovo, HP y Dell."""
+    ap = w.get("autopilot") or {}
+    if ap.get("CloudAssignedTenantDomain") or ap.get("CloudAssignedTenantId"):
+        dom = ap.get("CloudAssignedTenantDomain") or ap.get("CloudAssignedTenantId")
+        r.problem(tl(f"Registrado en Windows Autopilot de una empresa ({dom}). Al reinstalar o restablecer Windows pedirá "
+                     "una cuenta de esa empresa: el vendedor tiene que pedir que lo den de baja.",
+                     f"Registered in a company's Windows Autopilot ({dom}). Resetting Windows will ask for that company's "
+                     "account: the seller must have it deregistered."), FAIL)
+    else:
+        r.add(tl("Autopilot: no registrado en ninguna empresa.", "Autopilot: not registered to any company."))
+    ds = w.get("dsreg") or ""
+
+    def flag(key):
+        m = re.search(rf"{key}\s*:\s*(\w+)", ds)
+        return bool(m and m.group(1).upper() == "YES")
+
+    if flag("AzureAdJoined"):
+        tenant = re.search(r"TenantName\s*:\s*(.+)", ds)
+        r.problem(tl(f"Unido a Azure AD / Entra ID de una empresa{(' (' + tenant.group(1).strip() + ')') if tenant else ''}: "
+                     "puede que no puedas usar tu propia cuenta. Pide que lo quiten antes de comprarlo.",
+                     f"Joined to a company's Azure AD / Entra ID{(' (' + tenant.group(1).strip() + ')') if tenant else ''}: "
+                     "you may not be able to use your own account. Ask for it to be removed."), WARN)
+    elif flag("WorkplaceJoined"):
+        r.add(tl("Hay una cuenta de trabajo o colegio añadida en Windows.", "A work or school account is added in Windows."))
+    for svc in w.get("absolute", []):
+        r.problem(tl(f"Software antirrobo Absolute/Computrace activo ({svc.get('DisplayName') or svc.get('Name')}). "
+                     "Si el equipo está denunciado como robado o pertenece a una empresa, pueden bloquearlo a distancia.",
+                     f"Absolute/Computrace anti-theft software active ({svc.get('DisplayName') or svc.get('Name')}). "
+                     "If the computer is reported stolen or belongs to a company, it can be locked remotely."), WARN)
+    bios_pw = []
+    for x in w.get("lenovo_pw", []):
+        st = int(x.get("PasswordState") or 0)
+        if st & 2:
+            bios_pw.append(tl("supervisor (Lenovo)", "supervisor (Lenovo)"))
+        if st & 1:
+            bios_pw.append(tl("encendido (Lenovo)", "power-on (Lenovo)"))
+        if st & 4:
+            bios_pw.append(tl("disco duro (Lenovo)", "hard disk (Lenovo)"))
+    for x in w.get("hp_pw", []) + [{"Name": d.get("NameId"), "IsSet": d.get("IsPasswordSet")} for d in w.get("dell_pw", [])]:
+        if x.get("IsSet") in (1, True):
+            bios_pw.append(str(x.get("Name")))
+    if bios_pw:
+        r.problem(tl(f"Contraseñas de BIOS puestas: {', '.join(bios_pw)}. Sin ellas no podrás cambiar la configuración "
+                     "(y la de supervisor en portátiles de empresa suele ser imposible de quitar).",
+                     f"BIOS passwords set: {', '.join(bios_pw)}. Without them you can't change settings "
+                     "(and on business laptops the supervisor password is often impossible to remove)."), WARN)
+
+
+# ---------------------------------------------------------------------------
+# Piezas posiblemente cambiadas
+# ---------------------------------------------------------------------------
+
+_GENERIC_SERIAL = re.compile(r"^(|0+|none|n/?a|default string|to be filled.*|system serial number|oem|123456789|chassis serial number|not applicable)$", re.I)
+_SELF_BUILT = re.compile(r"gigabyte|asus|asrock|micro-star|msi|biostar|evga|nzxt|to be filled|default string|system manufacturer", re.I)
+_RETAIL_DISK = re.compile(r"\b(evo|qvo|mx500|bx500|p[1235]\b|a400|nv[123]\b|kc[23]000|sn5[0-9]0|sn7[0-9]0|sn8[0-9]0|wd ?(blue|green|red|black)|"
+                          r"crucial|kingston|sandisk|lexar|patriot|pny|teamgroup|adata|xpg|verbatim|exceria|netac|hikvision|"
+                          r"fanxiang|kingspec|silicon power|transcend|goodram|corsair|seagate barracuda|firecuda)\b", re.I)
+_GENERIC_BATT = re.compile(r"^(|generic|oem|unknown|battery|notebook|default|li-?ion|smart battery|china)$", re.I)
+
+
+def _year(text):
+    m = re.search(r"(19|20)\d\d", str(text or ""))
+    return int(m.group(0)) if m else None
+
+
+def test_parts(ctx: Ctx) -> TestResult:
+    r = TestResult("parts", status=OK)
+    w = ctx.data.get("win")
+    if not w:
+        r.status = SKIP
+        return r.finish()
+    cs, bios, enc, board = (w.get(k) or {} for k in ("cs", "bios", "enc", "board"))
+    maker = cs.get("Manufacturer") or ""
+    if _SELF_BUILT.search(maker) and not sysinfo.is_laptop(ctx.data):
+        r.status = INFO
+        r.add(tl(f"PC montado por piezas ({maker} {cs.get('Model', '')}): no hay piezas «de fábrica» con las que comparar.",
+                 f"Custom-built PC ({maker} {cs.get('Model', '')}): there are no factory parts to compare with."))
+        return r.finish()
+    bios_year = _year(bios.get("Date"))
+    r.add(tl(f"Referencia: BIOS de {bios_year or '?'} (si se ha actualizado, el equipo puede ser más antiguo).",
+             f"Reference: BIOS from {bios_year or '?'} (if updated, the computer may be older)."))
+    found = 0
+
+    # Placa base: número de serie
+    serial = (bios.get("SerialNumber") or "").strip()
+    if _GENERIC_SERIAL.match(serial):
+        found += 1
+        r.problem(tl("La BIOS no tiene número de serie del fabricante: la placa base probablemente se ha cambiado "
+                     "(reparación) y no se volvió a programar.",
+                     "The BIOS has no manufacturer serial number: the motherboard was probably replaced "
+                     "(repair) and not reprogrammed."), WARN)
+    enc_serial = (enc.get("SerialNumber") or "").strip()
+    if serial and not _GENERIC_SERIAL.match(serial) and enc_serial and not _GENERIC_SERIAL.match(enc_serial) and serial != enc_serial \
+            and re.search(r"lenovo|dell|hewlett|hp\b", maker, re.I):
+        found += 1
+        r.add(tl(f"El número de serie de la BIOS ({serial}) y el de la carcasa ({enc_serial}) no coinciden: posible placa cambiada.",
+                 f"BIOS serial ({serial}) and chassis serial ({enc_serial}) differ: possibly replaced motherboard."))
+
+    # Batería
+    for b in w.get("bstatic", []):
+        mk = (b.get("Maker") or "").strip()
+        if _GENERIC_BATT.match(mk):
+            found += 1
+            r.problem(tl(f"Batería sin fabricante reconocible («{mk or 'vacío'}»): probablemente no es original.",
+                         f"Battery without a recognisable maker (\"{mk or 'empty'}\"): probably not original."), WARN)
+        else:
+            r.add(tl(f"Batería: fabricante {mk}, modelo {b.get('DeviceName') or '?'}", f"Battery: maker {mk}, model {b.get('DeviceName') or '?'}"))
+        by = _year(b.get("MDate"))
+        if by and bios_year and by > bios_year + 1:
+            found += 1
+            r.add(tl(f"La batería es de {by}, más nueva que el equipo: se ha cambiado (no tiene por qué ser malo).",
+                     f"The battery is from {by}, newer than the computer: it was replaced (not necessarily bad)."))
+
+    # Pantalla integrada
+    for m in w.get("monitors", []):
+        if m.get("Tech") not in (11, 13, -2147483648, 2147483648):
+            continue
+        y = m.get("Year")
+        r.add(tl(f"Pantalla integrada: {m.get('Maker')} {m.get('Name') or m.get('Product')} de {y or '?'}",
+                 f"Built-in screen: {m.get('Maker')} {m.get('Name') or m.get('Product')} from {y or '?'}"))
+        if y and bios_year and y > bios_year + 1:
+            found += 1
+            r.problem(tl(f"La pantalla es de {y}, más nueva que el equipo: probablemente se ha sustituido. "
+                         "Pregunta al vendedor y revisa bien la imagen.",
+                         f"The screen is from {y}, newer than the computer: probably replaced. Ask the seller and check the image."), WARN)
+
+    # Discos
+    for d in w.get("disks", []):
+        if (d.get("Bus") or "").upper() == "USB":
+            continue
+        name = d.get("Name") or ""
+        if _RETAIL_DISK.search(name):
+            found += 1
+            r.add(tl(f"Disco «{name}»: es un modelo de tienda, no de fábrica. Se ha cambiado o ampliado (suele ser una mejora).",
+                     f"Disk \"{name}\": a retail model, not factory-fitted. It was replaced or upgraded (usually an improvement)."))
+        hours = d.get("Hours")
+        if hours is not None and bios_year and dt_year() - bios_year >= 2 and hours < 300:
+            found += 1
+            r.add(tl(f"Disco «{name}» con solo {hours} h de uso en un equipo de {bios_year} o anterior: disco cambiado (o equipo muy poco usado).",
+                     f"Disk \"{name}\" has only {hours} h in a computer from {bios_year} or earlier: replaced (or barely used)."))
+
+    # Memoria RAM
+    mods = w.get("ram", [])
+    kinds = {((m.get("Manufacturer") or "").strip(), (m.get("PartNumber") or "").strip()) for m in mods}
+    if len(mods) > 1 and len(kinds) > 1:
+        found += 1
+        r.add(tl("Los módulos de RAM son de marcas o modelos distintos: se ha ampliado o cambiado la memoria.",
+                 "The RAM modules are of different brands or models: memory was upgraded or replaced."))
+    if not found:
+        r.add(tl("No hay señales de piezas cambiadas.", "No signs of replaced parts."))
+    r.add(tl("Cambiar piezas no es malo por sí mismo; sirve para preguntar al vendedor y revisar mejor esas piezas.",
+             "Replaced parts aren't bad in themselves; this is to ask the seller and check those parts more closely."))
+    return r.finish()
+
+
+def dt_year():
+    return time.localtime().tm_year
 
 
 def test_gpu(ctx: Ctx) -> TestResult:
@@ -783,6 +944,26 @@ _RAILS = {"+12v": 12.0, "+5v": 5.0, "+3.3v": 3.3, "12v": 12.0, "5v": 5.0, "3.3v"
 def test_sensors(ctx: Ctx) -> TestResult:
     r = TestResult("sensors", status=OK)
     sens = sensors.get()
+    if not sens.available and not IS_WINDOWS:
+        # Linux (TestPC Live): sensores del núcleo mediante psutil
+        try:
+            temps = psutil.sensors_temperatures()
+            fans = psutil.sensors_fans()
+        except Exception:
+            temps, fans = {}, {}
+        for chip, lst in temps.items():
+            vals = [x.current for x in lst if x.current]
+            if vals:
+                r.add(f"{chip}: {max(vals):.0f} °C")
+        for chip, lst in fans.items():
+            r.add(tl("Ventiladores ", "Fans ") + f"{chip}: " + ", ".join(f"{f.current:.0f} rpm" for f in lst))
+        ct = sensors.cpu_temp([])
+        if ct and ct >= 75:
+            r.problem(tl(f"Procesador caliente en reposo ({ct:.0f} °C).", f"Processor hot at idle ({ct:.0f} °C)."), WARN)
+        if not temps and not fans:
+            r.status = INFO
+            r.add(tl("Este equipo no informa de temperaturas.", "This computer doesn't report temperatures."))
+        return r.finish()
     if not sens.available:
         r.status = INFO
         r.add(tl(f"Sensores avanzados no disponibles: {sens.error}", f"Advanced sensors not available: {sens.error}"))
@@ -838,6 +1019,7 @@ def test_sensors(ctx: Ctx) -> TestResult:
 
 AUTO_TESTS = {
     "security": test_security,
+    "parts": test_parts,
     "drivers": test_drivers,
     "disk_health": test_disk_health,
     "battery": test_battery,

@@ -78,3 +78,40 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: dist/TestPC-Portable-Windows.zip
           generate_release_notes: true
+
+  live-usb:
+    # Versión arrancable desde USB (Linux), para equipos sin Windows, con el disco roto o con contraseña
+    needs: windows
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar live-build
+        run: |
+          apt-get update
+          apt-get install -y live-build debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools dosfstools syslinux isolinux cpio
+
+      - name: Construir la ISO
+        run: |
+          cd live
+          ./build.sh
+          mv *.iso ../TestPC-Live.iso
+          ls -la ../TestPC-Live.iso
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TestPC-Live-ISO
+          path: TestPC-Live.iso
+          compression-level: 0
+
+      - name: Publicar la ISO
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'ultima-version' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          files: TestPC-Live.iso

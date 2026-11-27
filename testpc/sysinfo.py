@@ -21,7 +21,7 @@ $o = [ordered]@{}
 $o.cs = Get-CimInstance Win32_ComputerSystem | Select Manufacturer,Model,PCSystemType,TotalPhysicalMemory,PartOfDomain,Domain,AdminPasswordStatus,PowerOnPasswordStatus
 $o.enc = Get-CimInstance Win32_SystemEnclosure | Select ChassisTypes,SerialNumber
 $o.bios = Get-CimInstance Win32_BIOS | Select Manufacturer,SMBIOSBIOSVersion,SerialNumber,@{n='Date';e={$_.ReleaseDate.ToString('yyyy-MM-dd')}}
-$o.board = Get-CimInstance Win32_BaseBoard | Select Manufacturer,Product
+$o.board = Get-CimInstance Win32_BaseBoard | Select Manufacturer,Product,SerialNumber
 $o.os = Get-CimInstance Win32_OperatingSystem | Select Caption,Version,OSArchitecture,@{n='Install';e={$_.InstallDate.ToString('yyyy-MM-dd')}}
 $o.cpu = @(Get-CimInstance Win32_Processor | Select Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,VirtualizationFirmwareEnabled)
 $o.ram = @(Get-CimInstance Win32_PhysicalMemory | Select Capacity,Speed,ConfiguredClockSpeed,Manufacturer,PartNumber,DeviceLocator,SMBIOSMemoryType)
@@ -34,6 +34,7 @@ $o.monitors = @(for($i=0; $i -lt $ids.Count; $i++){
   $sz = $sizes | ? { $_.InstanceName -eq $ids[$i].InstanceName } | Select -First 1
   $cn = $conn | ? { $_.InstanceName -eq $ids[$i].InstanceName } | Select -First 1
   [pscustomobject]@{ Name=(S $ids[$i].UserFriendlyName); Maker=(S $ids[$i].ManufacturerName); Year=$ids[$i].YearOfManufacture;
+    Week=$ids[$i].WeekOfManufacture; Product=(S $ids[$i].ProductCodeID);
     WidthCm=$sz.MaxHorizontalImageSize; HeightCm=$sz.MaxVerticalImageSize; Tech=$cn.VideoOutputTechnology }
 })
 $o.disks = @(Get-PhysicalDisk | Sort DeviceId | % { $rc = $_ | Get-StorageReliabilityCounter
@@ -45,7 +46,8 @@ $o.predict = @(Get-CimInstance -Namespace root\wmi MSStorageDriver_FailurePredic
 $o.parts = @(Get-Partition | ? { $_.DriveLetter } | Select @{n='Letter';e={[string]$_.DriveLetter}},DiskNumber)
 $o.volumes = @(Get-CimInstance Win32_LogicalDisk | Select DeviceID,DriveType,FileSystem,Size,FreeSpace,VolumeName)
 $o.batt = @(Get-CimInstance Win32_Battery | Select Name,EstimatedChargeRemaining,BatteryStatus)
-$o.bstatic = @(Get-CimInstance -Namespace root\wmi BatteryStaticData | Select DesignedCapacity,DeviceName,@{n='Maker';e={$_.ManufactureName}})
+$o.bstatic = @(Get-CimInstance -Namespace root\wmi BatteryStaticData | Select DesignedCapacity,DeviceName,@{n='Maker';e={$_.ManufactureName}},
+  @{n='MDate';e={ try { ([datetime]$_.ManufactureDate).ToString('yyyy-MM-dd') } catch { '' } }})
 $o.bfull = @(Get-CimInstance -Namespace root\wmi BatteryFullChargedCapacity | Select FullChargedCapacity)
 $o.bcycle = @(Get-CimInstance -Namespace root\wmi BatteryCycleCount | Select CycleCount)
 $classes = 'Camera','Image','SmartCardReader','Biometric','SDHost','CDROM','Bluetooth','AudioEndpoint','MEDIA','USB','Net','Keyboard','Mouse','HIDClass','DiskDrive'
@@ -58,6 +60,12 @@ $o.secureboot = try { Confirm-SecureBootUEFI } catch { $null }
 $o.tpm = Get-CimInstance -Namespace root\cimv2\security\microsofttpm Win32_Tpm | Select IsEnabled_InitialValue,IsActivated_InitialValue,SpecVersion
 $o.bitlocker = @(Get-CimInstance -Namespace root\cimv2\security\microsoftvolumeencryption Win32_EncryptableVolume | Select DriveLetter,ProtectionStatus)
 $o.mdm = @(Get-ChildItem HKLM:\SOFTWARE\Microsoft\Enrollments | % { Get-ItemProperty $_.PSPath } | ? { $_.UPN } | Select UPN,ProviderID)
+$o.autopilot = Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Provisioning\Diagnostics\Autopilot | Select CloudAssignedTenantDomain,CloudAssignedTenantId
+$o.dsreg = ((dsregcmd /status) -join "`n")
+$o.absolute = @(Get-Service | ? { $_.Name -match '^(rpcnet|AbsoluteService|CTESPersistence|absolute)' -or $_.DisplayName -match 'Absolute|Computrace' } | Select Name,DisplayName,@{n='St';e={[string]$_.Status}})
+$o.lenovo_pw = @(Get-CimInstance -Namespace root\wmi Lenovo_BiosPasswordSettings | Select PasswordState)
+$o.hp_pw = @(Get-CimInstance -Namespace root\HP\InstrumentedBIOS HP_BIOSPassword | Select Name,IsSet)
+$o.dell_pw = @(Get-CimInstance -Namespace root\dcim\sysman\wmisecurity PasswordObject | Select NameId,IsPasswordSet)
 $o.net = @(Get-NetAdapter -Physical | Select Name,InterfaceDescription,Status,LinkSpeed,PhysicalMediaType)
 $o | ConvertTo-Json -Depth 5 -Compress
 """
@@ -80,7 +88,7 @@ def collect() -> dict:
         except json.JSONDecodeError:
             data["win"] = {}
         for key in ("cpu", "ram", "gpu", "monitors", "disks", "predict", "parts", "volumes", "batt", "bstatic",
-                    "bfull", "bcycle", "pnp", "cdrom", "license", "bitlocker", "mdm", "net"):
+                    "bfull", "bcycle", "pnp", "cdrom", "license", "bitlocker", "mdm", "net", "absolute", "lenovo_pw", "hp_pw", "dell_pw"):
             data["win"][key] = _as_list(data["win"].get(key))
     elif IS_LINUX:
         data["linux"] = _collect_linux()

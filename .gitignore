@@ -6,3 +6,11 @@ Informes/
 testpc_ajustes.json
 tools/smartctl*
 tools/lhm/
+live/config/includes.chroot/opt/testpc/testpc/
+live/config/includes.chroot/opt/testpc/main.py
+live/config/includes.chroot/opt/testpc/requirements.txt
+live/.build/
+live/chroot/
+live/binary/
+live/cache/
+live/*.iso

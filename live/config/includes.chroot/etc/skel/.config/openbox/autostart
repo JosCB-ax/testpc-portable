@@ -1,0 +1,2 @@
+xsetroot -solid "#1f2227" &
+/opt/testpc/run.sh &

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QHBoxLayout, QHe
                                QTableWidgetItem, QTabWidget, QTextBrowser, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
-from . import APP_NAME, APP_VERSION, report, sysinfo
+from . import APP_NAME, APP_VERSION, live, report, sysinfo
 from .i18n import get_language, set_language, t, tl
 from .platform_utils import app_dir, is_admin, reports_dir
 from .tests.auto import AUTO_TESTS, Ctx
@@ -20,14 +20,15 @@ from .tests.base import FAIL, INFO, OK, SKIP, WARN, TestResult, global_score
 from .tests.gpu3d import test_gpu3d
 from .tests.guided import GUIDED_TESTS as _G1
 from .tests.guided2 import GUIDED2_TESTS
+from .tests.guided3 import GUIDED3_TESTS
 
-GUIDED_TESTS = {"gpu3d": test_gpu3d, **_G1, **GUIDED2_TESTS}
+GUIDED_TESTS = {"gpu3d": test_gpu3d, **_G1, **GUIDED2_TESTS, **GUIDED3_TESTS}
 
 # Orden en el que aparecen las pruebas en la lista
-TEST_ORDER = ["security", "drivers", "disk_health", "battery", "sensors", "gpu", "readers", "network", "disk_speed", "ram",
+TEST_ORDER = ["security", "parts", "drivers", "disk_health", "battery", "sensors", "gpu", "readers", "network", "disk_speed", "ram",
               "cpu", "gpu3d", "screen", "touch", "brightness", "video_out", "audio", "headphones", "mic", "webcam",
-              "keyboard", "mouse", "usb", "power", "disk_surface"]
-DEFAULT_OFF = {"disk_surface"}  # muy larga: solo si se marca a mano
+              "keyboard", "mouse", "usb", "power", "sleep", "autonomy", "disk_surface"]
+DEFAULT_OFF = {"disk_surface", "autonomy"}  # muy larga: solo si se marca a mano
 
 SETTINGS_FILE = os.path.join(app_dir(), "testpc_ajustes.json")
 
@@ -244,6 +245,13 @@ class MainWindow(QMainWindow):
         self.folder_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(reports_dir())))
         side.addWidget(self.pdf_btn)
         side.addWidget(self.folder_btn)
+        self.usb_btn = QPushButton()
+        self.usb_btn.clicked.connect(self._copy_to_usb)
+        self.off_btn = QPushButton()
+        self.off_btn.clicked.connect(self._poweroff)
+        for b in (self.usb_btn, self.off_btn):
+            b.setVisible(live.IS_LIVE)
+            side.addWidget(b)
         side.addStretch()
         top.addLayout(side)
         rl.addLayout(top)
@@ -291,6 +299,9 @@ class MainWindow(QMainWindow):
         self.score_title.setText(t("global_score"))
         self.pdf_btn.setText(t("export_pdf"))
         self.folder_btn.setText(tl("Abrir carpeta de informes", "Open reports folder"))
+        self.folder_btn.setVisible(not live.IS_LIVE)
+        self.usb_btn.setText(tl("Copiar informes a un pendrive", "Copy reports to a USB stick"))
+        self.off_btn.setText(tl("Apagar el equipo", "Shut down"))
         self.res_tree.setHeaderLabels([t("component"), t("status"), t("score")])
         self.hist_lbl.setText(tl("Equipos probados anteriormente (para comparar)", "Previously tested computers (to compare)"))
         self.hist_table.setHorizontalHeaderLabels([tl("Fecha", "Date"), tl("Equipo", "Computer"), t("score"),
@@ -501,6 +512,32 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME, t("report_saved", path=path))
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
         return path
+
+    def _copy_to_usb(self):
+        from PySide6.QtWidgets import QInputDialog
+
+        targets = live.usb_targets()
+        if not targets:
+            QMessageBox.information(self, APP_NAME, tl("Conecta un pendrive (FAT32, exFAT o NTFS) y vuelve a pulsar.",
+                                                       "Plug in a USB stick (FAT32, exFAT or NTFS) and press again."))
+            return
+        labels = [lab for _, lab in targets]
+        choice, ok = QInputDialog.getItem(self, APP_NAME, tl("¿En qué pendrive guardo los informes?", "Which USB stick?"), labels, 0, False)
+        if not ok:
+            return
+        dev = targets[labels.index(choice)][0]
+        try:
+            if not self.ordered_results() or not os.listdir(reports_dir()):
+                self.export_pdf(silent=True)
+            where = live.copy_reports(dev)
+            QMessageBox.information(self, APP_NAME, tl(f"Informes copiados en {where}. Ya puedes quitar el pendrive.",
+                                                       f"Reports copied to {where}. You can unplug the stick."))
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, APP_NAME, str(e))
+
+    def _poweroff(self):
+        if QMessageBox.question(self, APP_NAME, tl("¿Apagar el equipo?", "Shut down the computer?")) == QMessageBox.Yes:
+            live.poweroff()
 
     def closeEvent(self, e):
         if self.worker:

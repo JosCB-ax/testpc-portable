@@ -1,0 +1,7 @@
+#!/bin/sh
+# Instala las librerías de Python de TestPC en un entorno propio dentro de la imagen
+set -e
+python3 -m venv /opt/testpc/venv
+/opt/testpc/venv/bin/pip install --no-cache-dir -r /opt/testpc/requirements.txt
+chmod +x /opt/testpc/run.sh
+sed -i 's/^# *es_ES.UTF-8/es_ES.UTF-8/' /etc/locale.gen && locale-gen

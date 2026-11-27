@@ -30,6 +30,14 @@ Hay dos modos: un **test rápido (~5 min)**, pensado para cuando estás delante 
 
 Los informes se guardan en la carpeta `Informes`, junto al programa, y un `historial.csv` permite comparar todos los equipos que hayas probado.
 
+**Novedades 0.3:** autonomía real de la batería con uso simulado, prueba de suspensión y reanudación, detección de piezas cambiadas o no originales (placa, batería, pantalla, disco, RAM) y más comprobaciones de bloqueo (Autopilot, Azure AD, Absolute/Computrace y contraseñas de BIOS de Lenovo, HP y Dell).
+
+## TestPC Live (arrancable desde USB)
+
+`TestPC-Live.iso` es una versión que arranca desde un pendrive, sin usar el Windows del equipo. Sirve para PCs sin sistema, con el disco roto o con contraseña de Windows. Grábala con [Rufus](https://rufus.ie) o [balenaEtcher](https://etcher.balena.io), arranca el PC desde el pendrive (tecla F12, F8, F11 o Esc según la marca) y TestPC se abre solo. Clic derecho en el escritorio para conectar el wifi o apagar. Los informes se pueden copiar a otro pendrive desde la pestaña Resultados.
+
+En la versión Live no se pueden comprobar la licencia de Windows ni los bloqueos de empresa (dependen de Windows). Si el equipo tiene contraseña de BIOS, puede que no deje elegir arrancar desde USB.
+
 ## Descarga
 
 En [Releases](../../releases) está `TestPC-Portable-Windows.zip`. Descomprímelo en un pendrive y abre `TestPC-Portable.exe`. Pedirá permisos de administrador para poder leer el SMART de los discos y la batería.
