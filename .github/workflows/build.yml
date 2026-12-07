@@ -61,6 +61,7 @@ jobs:
         run: |
           Move-Item dist\TestPC-Portable.exe dist\TestPC-Portable\
           Copy-Item README.md, LICENSE.md dist\TestPC-Portable\
+          Copy-Item docs dist\TestPC-Portable\docs -Recurse
           Compress-Archive -Path dist\TestPC-Portable\* -DestinationPath dist\TestPC-Portable-Windows.zip
 
       - uses: actions/upload-artifact@v4

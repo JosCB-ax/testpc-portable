@@ -4,6 +4,8 @@ Programa portable para comprobar a fondo un PC, ya sea tuyo o uno de segunda man
 
 Hecho por JosCB · Español e inglés · Modo oscuro · No envía ningún dato.
 
+📖 **Manual de usuario:** [en castellano](docs/manual-es.md) · **User manual:** [in English](docs/manual-en.md)
+
 ## Qué prueba
 
 | Automático | Guiado (te pregunta) |
