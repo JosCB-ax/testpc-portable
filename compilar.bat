@@ -18,7 +18,7 @@ python -m pip install -r requirements.txt pyinstaller==6.11.1
 if errorlevel 1 goto error
 echo.
 echo  [2/2] Creando TestPC-Portable.exe...
-python -m PyInstaller main.py --onefile --windowed --uac-admin --noconfirm --name TestPC-Portable --exclude-module tkinter --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml
+python -m PyInstaller main.py --onefile --windowed --uac-admin --noconfirm --name TestPC-Portable --exclude-module tkinter --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml --collect-submodules reportlab.graphics.barcode
 if errorlevel 1 goto error
 echo.
 echo  Listo. El programa esta en la carpeta "dist": dist\TestPC-Portable.exe

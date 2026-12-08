@@ -33,6 +33,14 @@ jobs:
           --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets
           --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml
           --collect-all pythonnet --collect-all clr_loader --collect-all bleak --collect-submodules winrt
+          --collect-submodules reportlab.graphics.barcode
+
+      - name: Comprobar que el .exe arranca (modo --selftest, sin ventana)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\TestPC-Portable.exe -ArgumentList '--selftest' -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw 'El .exe no termino en 10 minutos' }
+          if ($p.ExitCode -ne 0) { throw "El .exe ha fallado al arrancar (codigo $($p.ExitCode))" }
 
       - name: Añadir smartctl (smartmontools, GPL) para el análisis SMART detallado
         shell: pwsh

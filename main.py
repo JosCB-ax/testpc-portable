@@ -33,6 +33,7 @@ def main():
 def selftest():
     """Modo sin ventana para comprobar el programa: pruebas automáticas rápidas e informe PDF."""
     from testpc import report, sysinfo
+    from testpc import ui  # noqa: F401  (comprueba que la interfaz se puede importar en el .exe)
     from testpc.i18n import set_language
     from testpc.tests.auto import AUTO_TESTS, Ctx
 
